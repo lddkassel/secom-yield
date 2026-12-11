@@ -46,7 +46,7 @@ def load_secom(raw_dir: Path = RAW_DIR, sort_by_time: bool = True):
     return X, y, timestamp
 
 
-def time_split(X, y, timestamp, test_size: float = 0.25):
+def time_split(X, y, timestamp, test_size: float = 0.3):
     """Split by test time: the earliest wafers train, the latest wafers test.
 
     test_size  share of wafers that goes to the test set (0 < test_size < 1)
