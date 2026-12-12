@@ -73,3 +73,57 @@ def time_split(X, y, timestamp, test_size: float = 0.3):
 
     return (X[is_train], X[~is_train], y[is_train], y[~is_train],
             timestamp[is_train], timestamp[~is_train])
+
+
+def load_split(verbose: bool = False, seed=None):
+    """Load SECOM and split it 70/30 (config.SPLIT_METHOD: "time" or "stratified"),
+    as every script and test does.
+
+    What happens on all wafers before the split depends on config.PREPROCESS_MODE
+    (no labels are used in any of it):
+      "before_split"       GlobalPreprocessor: drop missing -> impute -> drop constant -> correlation
+      "drop_before_split"  DropMissingConstant: drop high-missing and constant columns
+      "fold"               nothing
+    seed: random_state of the stratified split (default config.SEED); unused for "time".
+    Returns X_train, X_test, y_train, y_test, ts_train, ts_test.
+    """
+    import config
+    from preprocess import DropMissingConstant, GlobalPreprocessor
+
+    X, y, timestamp = load_secom()
+    if config.PREPROCESS_MODE == "before_split":
+        step = GlobalPreprocessor().fit(X)
+    elif config.PREPROCESS_MODE == "drop_before_split":
+        step = DropMissingConstant().fit(X)
+    elif config.PREPROCESS_MODE == "fold":
+        step = None
+    else:
+        raise ValueError(f"unknown config.PREPROCESS_MODE {config.PREPROCESS_MODE!r}")
+    if step is not None:
+        X = step.transform(X)
+        if verbose:
+            print(step.report() + "  (all data, before the split)")
+    if config.SPLIT_METHOD == "time":
+        return time_split(X, y, timestamp, test_size=config.TEST_SIZE)
+    if config.SPLIT_METHOD == "stratified":
+        return stratified_split(X, y, timestamp, test_size=config.TEST_SIZE,
+                                random_state=config.SEED if seed is None else seed)
+    raise ValueError(f"unknown config.SPLIT_METHOD {config.SPLIT_METHOD!r}")
+
+
+def stratified_split(X, y, timestamp, test_size: float, random_state: int):
+    """Random split that keeps the fail share the same in train and test.
+
+    Returns X_train, X_test, y_train, y_test, ts_train, ts_test (each sorted by time),
+    in the same order as sklearn's train_test_split.
+    """
+    from sklearn.model_selection import train_test_split
+
+    if not (X.index.equals(y.index) and X.index.equals(timestamp.index)):
+        raise ValueError("X, y and timestamp must share the same index")
+    idx_train, idx_test = train_test_split(X.index, test_size=test_size, stratify=y,
+                                           random_state=random_state)
+    idx_train = timestamp.loc[idx_train].sort_values(kind="stable").index
+    idx_test = timestamp.loc[idx_test].sort_values(kind="stable").index
+    return (X.loc[idx_train], X.loc[idx_test], y.loc[idx_train], y.loc[idx_test],
+            timestamp.loc[idx_train], timestamp.loc[idx_test])

@@ -4,3 +4,5 @@ scikit-learn==1.9.1
 matplotlib==3.11.2
 jupyter==1.1.1
 imbalanced-learn==0.14.2
+boruta==0.4.3
+xgboost==3.4.1
