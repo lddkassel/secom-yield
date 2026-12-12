@@ -160,7 +160,7 @@ class VotingSelector(BaseEstimator, TransformerMixin):
         if not isinstance(X, pd.DataFrame):
             raise TypeError("VotingSelector expects a pandas DataFrame")
         if X.isna().any().any():
-            raise ValueError("VotingSelector expects data without NaN; run the Preprocessor first")
+            raise ValueError("VotingSelector expects data without NaN; impute first (GlobalPreprocessor)")
         y = pd.Series(np.asarray(y), index=X.index)
 
         self.cache_, self.cache_path_ = "off", None

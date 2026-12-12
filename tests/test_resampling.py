@@ -7,23 +7,20 @@ import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore", message=".*Early stopping criterion not reached.*")
 
 import config
-from data import load_split
 from feature_selection import VotingSelector
-from preprocess import Preprocessor
+from helpers import scaled_first_fold
 from resampling import SCENARIOS, resample
 
 
 def test_resample():
-    X_train, X_test, y_train, y_test, *_ = load_split()
-
-    prep = Preprocessor().fit(X_train)                                  # fit on train only
-    Xp_train = prep.transform(X_train)
-    sel = VotingSelector(verbose=False).fit(Xp_train, y_train)          # fit on train only
+    Xp_train, _, y_train, _ = scaled_first_fold()                       # fold 1, training part
+    sel = VotingSelector(use_sfs=False, verbose=False).fit(Xp_train, y_train)  # SFS off: faster test
     Xs_train = sel.transform(Xp_train)
-    print(f"train after Preprocessor + VotingSelector: {Xs_train.shape} (selector cache: {sel.cache_})\n")
+    print(f"fold 1 training part after scaling + VotingSelector: {Xs_train.shape} (selector cache: {sel.cache_})\n")
 
     expected = {"I": y_train.sum() / (y_train == 0).sum(),
                 "II": config.SMOTE_RATIO_II, "III": config.UNDER_RATIO_III}

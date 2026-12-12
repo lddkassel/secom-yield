@@ -7,23 +7,21 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config
-from data import load_split
 from feature_selection import VotingSelector
-from preprocess import Preprocessor
+from helpers import scaled_first_fold
 
 
 def test_voting_selector():
-    X_train, X_test, y_train, y_test, *_ = load_split()
-
-    prep = Preprocessor().fit(X_train)                  # fit on train only
-    Xp_train, Xp_test = prep.transform(X_train), prep.transform(X_test)
-    print(prep.report())
+    # fold 1 of the paper's CV, after GlobalPreprocessor and PaperScaler
+    Xp_train, Xp_test, y_train, y_test = scaled_first_fold()
 
     print(f"\nVotingSelector on train {Xp_train.shape}, {int(y_train.sum())} fails:")
     start = time.perf_counter()
-    sel = VotingSelector().fit(Xp_train, y_train)       # fit on train only
+    # SFS off here to keep the test fast (about 2 min more with SFS); run_paper_cv.py uses config.USE_SFS
+    sel = VotingSelector(use_sfs=False).fit(Xp_train, y_train)       # fit on the training part only
     total = time.perf_counter() - start
 
     Xs_train, Xs_test = sel.transform(Xp_train), sel.transform(Xp_test)

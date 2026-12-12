@@ -1,7 +1,8 @@
 """Preprocessing transformers for the SECOM reproduction (arXiv:2406.04533).
 
-Each transformer follows the sklearn fit / transform API, takes and returns a
-pandas DataFrame, and learns everything in fit() from the training data only.
+Each transformer follows the sklearn fit / transform API and takes and returns a
+pandas DataFrame. As in the paper, GlobalPreprocessor runs on all wafers before
+cross-validation; PaperScaler is fitted on each fold's training part.
 """
 import numpy as np
 import pandas as pd
@@ -225,8 +226,7 @@ class PaperScaler(BaseEstimator, TransformerMixin):
 
 
 class GlobalPreprocessor(BaseEstimator, TransformerMixin):
-    """Preprocessing fitted on all wafers BEFORE the train/test split
-    (config.PREPROCESS_MODE == "before_split"):
+    """Preprocessing fitted on all wafers BEFORE cross-validation, as in the paper:
 
         drop high-missing columns -> Imputer -> drop constant columns -> CorrelationFilter
 
@@ -271,74 +271,6 @@ class GlobalPreprocessor(BaseEstimator, TransformerMixin):
                 f"-> drop missing {len(s['drop_missing'].columns_)} -> impute({self.impute_method}) "
                 f"{s['impute'].n_features_in_} -> drop constant {len(s['drop_constant'].columns_)} "
                 f"-> corr({self.corr_method}) {len(s['corr'].columns_)}")
-
-
-class Preprocessor(BaseEstimator, TransformerMixin):
-    """Preprocessing fitted on the training data (each CV fold's training part).
-
-    mode (config.PREPROCESS_MODE)
-      "fold", "drop_before_split":
-          DropMissingConstant -> PaperScaler -> Imputer -> CorrelationFilter.
-          Scaling comes before imputation so the k-NN distances are not
-          dominated by columns with large values; the scaler ignores NaN.
-          Scaling doesn't change Pearson r, so the correlation filter can come last.
-      "before_split":
-          PaperScaler only; dropping, imputing and the correlation filter
-          were already done on all data by GlobalPreprocessor (see data.load_split).
-
-    Every step is fitted on the data passed to fit() only; transform() applies
-    the fitted steps. Takes and returns a DataFrame with column names.
-    """
-
-    MODES = ("before_split", "drop_before_split", "fold")
-
-    def __init__(self, missing_threshold=config.MISSING_THRESHOLD, impute_method=config.IMPUTE_METHOD,
-                 corr_threshold=config.CORR_THRESHOLD, corr_method=config.CORR_METHOD,
-                 mode=config.PREPROCESS_MODE):
-        self.missing_threshold = missing_threshold
-        self.impute_method = impute_method
-        self.corr_threshold = corr_threshold
-        self.corr_method = corr_method
-        self.mode = mode
-
-    def fit(self, X, y=None):
-        X = _check_frame(X, "Preprocessor")
-        if self.mode not in self.MODES:
-            raise ValueError(f"unknown mode {self.mode!r}, choose from {self.MODES}")
-        if self.mode == "before_split":
-            if X.isna().any().any():
-                raise ValueError("mode 'before_split' expects data already imputed by GlobalPreprocessor")
-            steps = [("scale", PaperScaler())]
-        else:
-            steps = [
-                ("drop", DropMissingConstant(missing_threshold=self.missing_threshold)),
-                ("scale", PaperScaler()),
-                ("impute", Imputer(method=self.impute_method)),
-                ("corr", CorrelationFilter(threshold=self.corr_threshold, method=self.corr_method)),
-            ]
-        self.pipeline_ = Pipeline(steps).fit(X)
-        self.feature_names_in_ = X.columns.to_numpy()
-        self.n_features_in_ = X.shape[1]
-        return self
-
-    def transform(self, X):
-        return self.pipeline_.transform(_check_frame(X, "Preprocessor"))
-
-    def get_feature_names_out(self, input_features=None):
-        return self.pipeline_[-1].get_feature_names_out()
-
-    @property
-    def steps(self):
-        return self.pipeline_.named_steps
-
-    def report(self):
-        """Features left after each fitted step."""
-        s = self.steps
-        if self.mode == "before_split":
-            return f"Preprocessor (mode before_split): scale {s['scale'].n_features_in_}"
-        return (f"Preprocessor (mode {self.mode}): raw {self.n_features_in_} -> drop {len(s['drop'].columns_)} "
-                f"-> scale {s['scale'].n_features_in_} -> impute({self.impute_method}) "
-                f"{s['impute'].n_features_in_} -> corr({self.corr_method}) {len(s['corr'].columns_)}")
 
 
 def _check_frame(X, name):

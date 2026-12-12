@@ -2,9 +2,8 @@
 
     secom-venv/bin/python tests/test_models.py
 
-The smoke test only checks that the code runs end to end. It scores on a
-validation slice of the training split and never touches the held-out test
-split, which is used once, at the very end.
+The smoke test only checks that the code runs end to end, on fold 1 of the
+paper's 5-fold CV; its score is not used for anything.
 """
 import math
 import sys
@@ -12,17 +11,16 @@ import warnings
 from pathlib import Path
 
 import numpy as np
-from sklearn.model_selection import train_test_split
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore", message=".*Early stopping criterion not reached.*")
 
 import config
-from data import load_split
 from feature_selection import VotingSelector
+from helpers import scaled_first_fold
 from metrics import METRICS, evaluate
 from models import make_models
-from preprocess import Preprocessor
 from resampling import resample
 
 
@@ -89,18 +87,10 @@ def test_evaluate_by_hand():
 
 
 def test_smoke_xgb_scenario_iii():
-    X_train, X_test, y_train, y_test, *_ = load_split()
-    del X_test, y_test                                    # held-out test split: not used here
-
-    # validation slice of the training split, stratified on the label
-    X_fit, X_val, y_fit, y_val = train_test_split(
-        X_train, y_train, test_size=0.2, stratify=y_train, random_state=config.SEED)
-
-    # everything fitted on X_fit only; X_val is only transformed / predicted
-    prep = Preprocessor().fit(X_fit)
-    Xp_fit, Xp_val = prep.transform(X_fit), prep.transform(X_val)
-    sel = VotingSelector(verbose=False).fit(Xp_fit, y_fit)
-    Xs_fit, Xs_val = sel.transform(Xp_fit), sel.transform(Xp_val)
+    # fold 1 of the paper's CV: everything fitted on the training part, scored on the test part
+    Xs_fit, Xs_val, y_fit, y_val = scaled_first_fold()
+    sel = VotingSelector(use_sfs=False, verbose=False).fit(Xs_fit, y_fit)   # SFS off: faster test
+    Xs_fit, Xs_val = sel.transform(Xs_fit), sel.transform(Xs_val)
     X_res, y_res = resample(Xs_fit, y_fit, "III", seed=config.SEED)
 
     model = make_models(config.SEED)["XGB"].fit(X_res, y_res)
@@ -112,13 +102,13 @@ def test_smoke_xgb_scenario_iii():
     check_against_definitions(result)
 
     print(f"\nsmoke test: XGB, scenario III, {Xs_fit.shape[1]} features, "
-          f"fit on {len(y_fit)} rows, scored on validation {Xs_val.shape} ({int(y_val.sum())} fails)")
+          f"fit on {len(y_fit)} rows, scored on fold 1 test part {Xs_val.shape} ({int(y_val.sum())} fails)")
     for k, v in result.items():
         print(f"  {k:<9} {v:.4f}" if isinstance(v, float) else f"  {k:<9} {v}")
 
 
-if __name__ == "__main__":
-    test_make_models()
-    test_evaluate_by_hand()
-    test_smoke_xgb_scenario_iii()
-    print("OK")
+    if __name__ == "__main__":
+        test_make_models()
+        test_evaluate_by_hand()
+        test_smoke_xgb_scenario_iii()
+        print("OK")
